@@ -1,0 +1,4 @@
+interface:
+  display_name: "Birdie Life Reset · 人生重启工作坊"
+  short_description: "一起看清年度愿望、过往转折与现实条件，做出个人行动手册和可续玩的成长地图。"
+  default_prompt: "请用 $birdie-life-reset 陪我从零开始做一次年度规划，等我回答后再继续。"
