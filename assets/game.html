@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>年度冒险地图</title>
+<style>
+*{box-sizing:border-box}
+:root{--mint:#70ecc6;--blue:#8fcdff;--line:#274854;--quiet:#acbfcc}
+body{background:radial-gradient(ellipse at 80% 0%,#113945,transparent 60%),#08131f;color:#ecf6fc;font:16px/1.65 system-ui,sans-serif;margin:0;overflow-wrap:anywhere}
+main{max-width:980px;margin:auto;padding:clamp(16px,4vw,44px)}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:14px 0 24px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,5vw,38px);letter-spacing:.05em}
+h2{font-size:19px}
+h3{font-size:16px}
+small,output,.note{font-size:14px;color:var(--quiet)}
+small,output{display:block}
+b,#count{color:var(--mint);font-size:14px}
+#player{color:var(--blue)}
+nav{gap:8px}
+button{border:1px solid #416873;border-radius:10px;padding:10px 14px;cursor:pointer;color:inherit;background:#112936;font:inherit;font-size:14px;min-height:44px}
+button:first-child{background:var(--mint);color:#07202a;font-weight:700}
+button:hover{filter:brightness(1.12)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+section{background:#0e2030f5;border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,26px);margin-bottom:16px}
+#goal{background:linear-gradient(120deg,#103332,#102434)}
+#main{font-size:clamp(21px,3vw,28px);margin:5px 0 12px}
+#boundary{color:#ffda9f}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#goal .grid,.lane,article{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+#goal .grid{border-color:#2c5358}
+#goal small,.lane h3{color:var(--blue)}
+#bosses h3{color:#ffcbab}
+#worlds,#skills{padding-left:10px}
+#worlds article,#skills article{position:relative;border:0;margin:0;border-left:1px dashed #50847e;padding:0 0 19px 23px}
+#worlds article:last-child,#skills article:last-child{border-color:transparent;padding-bottom:0}
+#worlds article:before,#skills article:before{content:"";position:absolute;top:7px;left:-7px;width:10px;height:10px;border:2px solid var(--mint);background:#103332;transform:rotate(45deg)}
+#skills article:before{border-color:var(--blue);border-radius:50%}
+section>h2{margin-bottom:16px}
+progress{width:100%;height:9px;display:block;appearance:none;border:0;background:var(--line);border-radius:9px;margin:12px 0;overflow:hidden}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:linear-gradient(90deg,var(--blue),var(--mint))}
+progress::-moz-progress-bar{background:var(--mint)}
+label{display:flex;align-items:flex-start;gap:12px;padding:10px 0;cursor:pointer}
+input{width:20px;height:20px;accent-color:var(--mint);flex:none;margin:4px 0 0}
+input:checked+span{color:var(--mint)}
+.lane small{margin-top:4px}
+output{margin-top:14px}
+@media(max-width:640px){.grid{grid-template-columns:1fr;gap:0}#goal .grid{gap:14px}.lane{margin-top:12px}}
+</style>
+<main>
+<header>
+<div><b id="player"></b><h1>年度冒险地图</h1></div>
+<nav aria-label="进度管理">
+<button id="save">导出进度 JSON</button><button id="load">还原进度</button>
+<input type="file" id="file" accept="application/json,.json" hidden>
+</nav>
+</header>
+<section id="goal">
+<b>年度主线</b><h2 id="main"></h2>
+<small>我会守住的边界</small><p id="boundary"></p>
+<div class="grid">
+<div><small>愿景 · 我想过怎样的一天</small><p id="vision"></p></div>
+<div><small>反愿景 · 我想远离的生活</small><p id="antiVision"></p></div>
+</div>
+</section>
+<section>
+<div class="row"><h2>任务清单</h2><b id="count" aria-live="polite"></b></div>
+<progress aria-label="已勾选任务占比" id="bar" value="0" max="1"></progress>
+<p class="note">对照完成标准，做到了再勾选。进度条只统计勾选数，地图解锁和年度达标需另行核对证据。</p>
+<div class="grid" id="tasks"></div>
+<output id="status" role="status">正在加载计划…</output>
+</section>
+<section><h2>世界地图</h2><div id="worlds"></div></section>
+<div class="grid">
+<section><h2>技能树</h2><div id="skills"></div></section>
+<section><h2>Boss 预警与应对</h2><div id="bosses"></div></section>
+</div>
+</main>
+<script id="plan" type="application/json">
+{"player":"","year":"","main":"","boundary":"","antiVision":"","vision":"","worlds":[],"skills":[],"bosses":[],"tasks":[]}
+</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const say=s=>el('status').textContent=s;
+function add(parent,tag,text){
+  const node=document.createElement(tag);
+  if(text!==undefined) node.textContent=text;
+  parent.append(node);
+  return node;
+}
+function start(){
+  const plan=JSON.parse(el('plan').textContent);
+  const types=['主线','练习','探索','恢复'];
+  const ids=new Set();
+  for(const task of plan.tasks){
+    if(typeof task.id!=='string'||!task.id.trim()||ids.has(task.id)||!types.includes(task.type)||!task.name||!task.doneWhen)
+      throw Error('任务信息不完整');
+    ids.add(task.id);
+  }
+  const empty='待确认';
+  el('player').textContent=(plan.year||'年度待定')+'　/　玩家 '+(plan.player||empty);
+  for(const field of ['main','boundary','vision','antiVision']) el(field).textContent=plan[field]||empty;
+  for(const [key,fields] of Object.entries({
+    worlds:{unlock:'解锁条件'},skills:{practice:'练习方式'},bosses:{warning:'预警信号',response:'应对行动'}
+  })){
+    if(!plan[key].length) add(el(key),'small',empty);
+    plan[key].forEach((item,index)=>{
+      const row=add(el(key),'article');
+      add(row,'h3',(key==='worlds'?String(index+1).padStart(2,'0')+'　':'')+(item.name||empty));
+      for(const [field,title] of Object.entries(fields)) add(row,'small',title+' · '+(item[field]||empty));
+    });
+  }
+  const boxes=new Map();
+  for(const type of types){
+    const lane=add(el('tasks'),'div');
+    lane.className='lane';
+    add(lane,'h3',type);
+    const items=plan.tasks.filter(task=>task.type===type);
+    if(!items.length) add(lane,'small','暂无任务');
+    for(const task of items){
+      const label=add(lane,'label'),box=add(label,'input');
+      box.type='checkbox';
+      const title=add(label,'span',task.name);
+      add(title,'small','完成标准 · '+task.doneWhen);
+      boxes.set(task.id,box);
+      box.onchange=()=>refresh();
+    }
+  }
+  // 只在计划和任务定义相同时复用进度。导出文件只含版本、计划标识和已选任务 ID。
+  let hash=2166136261;
+  for(const c of JSON.stringify([plan.player,plan.year,plan.main,plan.tasks]))
+    hash=Math.imul(hash^c.codePointAt(0),16777619);
+  const key='life-map-v1-'+(hash>>>0).toString(16);
+  function snapshot(){
+    const checked=[...ids].filter(id=>boxes.get(id).checked);
+    return JSON.stringify({version:1,plan:key,checked});
+  }
+  function read(raw){
+    const data=JSON.parse(raw);
+    if(data.version!==1||data.plan!==key||!Array.isArray(data.checked)||data.checked.some(id=>!ids.has(id))) throw Error();
+    return new Set(data.checked);
+  }
+  function apply(set){boxes.forEach((box,id)=>box.checked=set.has(id))}
+  function refresh(prefix=''){
+    const raw=snapshot(),n=JSON.parse(raw).checked.length;
+    el('count').textContent='已勾选 '+n+' / '+ids.size;
+    el('bar').max=ids.size||1;
+    el('bar').value=n;
+    try{
+      localStorage.setItem(key,raw);
+      say(prefix+'进度保存在当前浏览器。换设备或改动计划前，请导出备份。');
+    }catch{
+      say(prefix+'浏览器无法本地保存。关闭页面前，请手动导出进度。');
+    }
+  }
+  el('save').onclick=()=>{
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([snapshot()],{type:'application/json'}));
+    link.download=key+'.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  };
+  const file=el('file');
+  el('load').onclick=()=>file.click();
+  file.onchange=async()=>{
+    const selected=file.files[0];
+    if(!selected) return;
+    file.value='';
+    try{
+      if(selected.size>1048576) throw Error();
+      const set=read(await selected.text());
+      if(!confirm('用备份中的 '+set.size+' 项勾选覆盖当前进度？')) return;
+      apply(set);
+      refresh('已还原。');
+    }catch{say('无法还原。请选择本计划导出的有效 JSON 文件（最大 1 MB）。原进度已保留。')}
+  };
+  try{
+    const stored=localStorage.getItem(key);
+    if(stored) apply(read(stored));
+  }catch{}
+  refresh();
+}
+try{start()}catch{say('无法加载计划。请检查内嵌 JSON、任务类别、唯一 ID 和完成标准。')}
+</script>
+</html>
